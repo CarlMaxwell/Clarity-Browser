@@ -1,0 +1,27 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Generated & Gradle files
+bin/
+gen/
+out/
+release/
+.gradle/
+build/
+
+# Local configuration
+local.properties
+
+# Signing keystores (keep private)
+*.jks
+*.keystore
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+captures/
+.cxx/
+.externalNativeBuild/
