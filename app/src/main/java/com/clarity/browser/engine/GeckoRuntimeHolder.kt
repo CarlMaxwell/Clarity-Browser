@@ -16,8 +16,12 @@ object GeckoRuntimeHolder {
                     .aboutConfigEnabled(false)
                     .contentBlocking(
                         ContentBlocking.Settings.Builder()
-                            .antiTracking(ContentBlocking.AntiTracking.STRICT)
-                            .strictSocialTrackingProtection(true)
+                            .antiTracking(ContentBlocking.AntiTracking.DEFAULT)
+                            .cookieBehavior(
+                                ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+                            )
+                            .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.DEFAULT)
+                            .strictSocialTrackingProtection(false)
                             .build()
                     )
                     .build()
@@ -28,4 +32,3 @@ object GeckoRuntimeHolder {
         }
     }
 }
-

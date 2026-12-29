@@ -1,5 +1,6 @@
 package com.clarity.browser.ui.components
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,6 +32,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -39,11 +42,9 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.clarity.browser.ui.theme.ClarityType
 import kotlinx.coroutines.launch
 
@@ -324,7 +326,7 @@ private fun DownloadRow(
                     text = { Text("open", style = ClarityType.Caption) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -392,14 +394,21 @@ private fun resolveDownloadIcon(fileName: String, mimeType: String?): ImageVecto
             Icons.Rounded.FolderZip
         mime.startsWith("text/") || ext in setOf("txt", "md", "doc", "docx", "csv", "json") ->
             Icons.Rounded.Description
-        else -> Icons.Rounded.InsertDriveFile
+        else -> Icons.AutoMirrored.Rounded.InsertDriveFile
     }
 }
 
+private fun resolveDownloadUri(context: Context, item: DownloadItem): Uri? {
+    item.contentUri?.let { return runCatching { it.toUri() }.getOrNull() }
+    val downloadId = item.id.toLongOrNull() ?: return null
+    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    return runCatching { dm.getUriForDownloadedFile(downloadId) }.getOrNull()
+}
+
 private fun openDownloadExternally(context: Context, item: DownloadItem) {
-    val targetUri = item.contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    val targetUri = resolveDownloadUri(context, item)
     if (targetUri == null) {
-        Toast.makeText(context, "file not available locally", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "file still downloading or unavailable", Toast.LENGTH_SHORT).show()
         return
     }
     val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -414,7 +423,7 @@ private fun openDownloadExternally(context: Context, item: DownloadItem) {
 }
 
 private fun shareDownloadExternally(context: Context, item: DownloadItem) {
-    val targetUri = item.contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    val targetUri = resolveDownloadUri(context, item)
     val shareIntent = if (targetUri != null) {
         Intent(Intent.ACTION_SEND).apply {
             type = item.mimeType ?: "*/*"
@@ -433,4 +442,3 @@ private fun shareDownloadExternally(context: Context, item: DownloadItem) {
         Toast.makeText(context, "unable to share file", Toast.LENGTH_SHORT).show()
     }
 }
-

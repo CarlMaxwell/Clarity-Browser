@@ -1,20 +1,16 @@
 package com.clarity.browser.state
 
-import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import android.app.ActivityManager
 import android.app.DownloadManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -24,12 +20,19 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.clarity.browser.engine.GeckoRuntimeHolder
 import com.clarity.browser.model.BrowserTab
 import com.clarity.browser.navigation.ExternalAppRouter
+import com.clarity.browser.ui.components.DownloadItem
 import com.clarity.browser.ui.components.PendingContextMenu
 import com.clarity.browser.ui.theme.ClarityThemePalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -178,6 +181,7 @@ class BrowserViewModel : ViewModel() {
     companion object {
         private const val PREFS_NAME = "clarity_browser_prefs"
         private const val KEY_HISTORY_JSON = "browsing_history_json"
+        private const val KEY_DOWNLOADS_JSON = "downloads_json"
         private const val KEY_PASSWORDS_JSON = "saved_passwords_json"
         private const val KEY_TABS_JSON = "persisted_tabs_json"
         private const val KEY_ACTIVE_TAB_INDEX = "persisted_active_tab_index"
@@ -191,6 +195,7 @@ class BrowserViewModel : ViewModel() {
 
     val tabs = mutableStateListOf<BrowserTab>()
     val history = mutableStateListOf<HistoryItem>()
+    val downloads = mutableStateListOf<DownloadItem>()
     val savedPasswords = mutableStateListOf<SavedPasswordItem>()
     val installedExtensions = mutableStateListOf<InstalledExtensionItem>()
 
@@ -219,6 +224,9 @@ class BrowserViewModel : ViewModel() {
         private set
 
     var isHistoryOpen by mutableStateOf(false)
+        private set
+
+    var isDownloadsOpen by mutableStateOf(false)
         private set
 
     var isExtensionsOpen by mutableStateOf(false)
@@ -275,7 +283,7 @@ class BrowserViewModel : ViewModel() {
     var selectedEngine by mutableStateOf(SearchEngine.GOOGLE)
         private set
 
-    var strictTrackingProtection by mutableStateOf(true)
+    var strictTrackingProtection by mutableStateOf(false)
         private set
 
     var isIncognitoMode by mutableStateOf(false)
@@ -321,7 +329,7 @@ class BrowserViewModel : ViewModel() {
         prefs.getString(KEY_SEARCH_ENGINE, null)?.let { name ->
             runCatching { selectedEngine = SearchEngine.valueOf(name) }
         }
-        strictTrackingProtection = prefs.getBoolean(KEY_STRICT_TP, true)
+        strictTrackingProtection = prefs.getBoolean(KEY_STRICT_TP, false)
         prefs.getString(KEY_AUTO_CLOSE_RULE, null)?.let { name ->
             runCatching { tabAutoCloseRule = TabAutoCloseRule.valueOf(name) }
         }
@@ -356,6 +364,32 @@ class BrowserViewModel : ViewModel() {
                 }
                 history.clear()
                 history.addAll(loaded)
+            }
+        }
+
+        prefs.getString(KEY_DOWNLOADS_JSON, null)?.let { rawJson ->
+            runCatching {
+                val array = JSONArray(rawJson)
+                val loaded = buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val fileName = obj.optString("fileName")
+                        val sourceUrl = obj.optString("sourceUrl")
+                        if (fileName.isBlank() || sourceUrl.isBlank()) continue
+                        add(
+                            DownloadItem(
+                                id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                fileName = fileName,
+                                sourceUrl = sourceUrl,
+                                contentUri = obj.optString("contentUri").ifBlank { null },
+                                mimeType = obj.optString("mimeType").ifBlank { null },
+                                downloadedAt = obj.optLong("downloadedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+                downloads.clear()
+                downloads.addAll(loaded)
             }
         }
 
@@ -430,9 +464,9 @@ class BrowserViewModel : ViewModel() {
         val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
         val totalBytes = memInfo.totalMem
-        maxLiveSessions = when {
-            totalBytes in 1L..4_600_000_000L -> 3
-            totalBytes in 1L..6_600_000_000L -> 5
+        maxLiveSessions = when (totalBytes) {
+            in 1L..4_600_000_000L -> 3
+            in 1L..6_600_000_000L -> 5
             else -> 8
         }
     }
@@ -541,7 +575,7 @@ class BrowserViewModel : ViewModel() {
                 }
             }
 
-        runtime.setAutocompleteStorageDelegate(
+        runtime.autocompleteStorageDelegate =
             object : Autocomplete.StorageDelegate {
                 override fun onLoginFetch(domain: String): GeckoResult<Array<Autocomplete.LoginEntry>> {
                     val targetHost = extractNormalizedHost(domain)
@@ -590,7 +624,6 @@ class BrowserViewModel : ViewModel() {
                     persistPasswords(appContext)
                 }
             }
-        )
     }
 
     fun openPageActions() {
@@ -1065,8 +1098,8 @@ class BrowserViewModel : ViewModel() {
         var i = 0
         while (i < line.length) {
             val c = line[i]
-            when {
-                c == '"' -> {
+            when (c) {
+                '"' -> {
                     if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
                         current.append('"')
                         i++
@@ -1074,9 +1107,13 @@ class BrowserViewModel : ViewModel() {
                         inQuotes = !inQuotes
                     }
                 }
-                c == ',' && !inQuotes -> {
-                    result.add(current.toString())
-                    current.clear()
+                ',' -> {
+                    if (!inQuotes) {
+                        result.add(current.toString())
+                        current.clear()
+                    } else {
+                        current.append(c)
+                    }
                 }
                 else -> current.append(c)
             }
@@ -1104,7 +1141,7 @@ class BrowserViewModel : ViewModel() {
             "https://$trimmed"
         }
         return runCatching {
-            val uri = Uri.parse(withScheme)
+            val uri = withScheme.toUri()
             val scheme = uri.scheme ?: "https"
             val host = uri.host ?: return@runCatching withScheme
             val port = if (uri.port != -1) ":${uri.port}" else ""
@@ -1115,7 +1152,7 @@ class BrowserViewModel : ViewModel() {
     private fun extractNormalizedHost(raw: String): String {
         val normalized = normalizeOrigin(raw)
         return runCatching {
-            Uri.parse(normalized).host?.lowercase()?.removePrefix("www.") ?: ""
+            normalized.toUri().host?.lowercase()?.removePrefix("www.") ?: ""
         }.getOrDefault("")
     }
 
@@ -1134,9 +1171,9 @@ class BrowserViewModel : ViewModel() {
         val encryptedPayload = PasswordVaultCrypto.encrypt(array.toString())
         appContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_PASSWORDS_JSON, encryptedPayload)
-            .apply()
+            .edit {
+                putString(KEY_PASSWORDS_JSON, encryptedPayload)
+            }
     }
 
     private fun closeAllOverlays() {
@@ -1144,6 +1181,7 @@ class BrowserViewModel : ViewModel() {
         isTabSwitcherOpen = false
         isSettingsOpen = false
         isHistoryOpen = false
+        isDownloadsOpen = false
         isExtensionsOpen = false
         isPasswordsOpen = false
         isSiteAutofillOpen = false
@@ -1260,6 +1298,47 @@ class BrowserViewModel : ViewModel() {
     fun clearHistory(context: Context) {
         history.clear()
         persistHistory(context.applicationContext)
+    }
+
+    fun openDownloads() {
+        closeAllOverlays()
+        isDownloadsOpen = true
+    }
+
+    fun closeDownloads() {
+        isDownloadsOpen = false
+    }
+
+    fun deleteDownload(context: Context, item: DownloadItem) {
+        if (downloads.removeAll { it.id == item.id }) {
+            persistDownloads(context.applicationContext)
+        }
+    }
+
+    fun clearDownloads(context: Context) {
+        downloads.clear()
+        persistDownloads(context.applicationContext)
+    }
+
+    private fun persistDownloads(appContext: Context) {
+        val array = JSONArray()
+        downloads.forEach { item ->
+            array.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("fileName", item.fileName)
+                    put("sourceUrl", item.sourceUrl)
+                    item.contentUri?.let { put("contentUri", it) }
+                    item.mimeType?.let { put("mimeType", it) }
+                    put("downloadedAt", item.downloadedAt)
+                }
+            )
+        }
+        appContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit {
+                putString(KEY_DOWNLOADS_JSON, array.toString())
+            }
     }
 
     fun goToHome() {
@@ -1436,13 +1515,17 @@ class BrowserViewModel : ViewModel() {
 
     fun setTrackingProtection(context: Context, strict: Boolean) {
         strictTrackingProtection = strict
-        val level = if (strict) {
-            ContentBlocking.AntiTracking.STRICT
-        } else {
-            ContentBlocking.AntiTracking.DEFAULT
-        }
         val appContext = context.applicationContext
-        GeckoRuntimeHolder.get(appContext).settings.contentBlocking.setAntiTracking(level)
+        GeckoRuntimeHolder.get(appContext).settings.contentBlocking.apply {
+            setAntiTracking(
+                if (strict) ContentBlocking.AntiTracking.STRICT
+                else ContentBlocking.AntiTracking.DEFAULT
+            )
+            setCookieBehavior(
+                ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+            )
+            setStrictSocialTrackingProtection(strict)
+        }
         persistSettings(appContext)
     }
 
@@ -1458,12 +1541,12 @@ class BrowserViewModel : ViewModel() {
     private fun persistSettings(appContext: Context) {
         appContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_SEARCH_ENGINE, selectedEngine.name)
-            .putBoolean(KEY_STRICT_TP, strictTrackingProtection)
-            .putString(KEY_AUTO_CLOSE_RULE, tabAutoCloseRule.name)
-            .putString(KEY_THEME_PALETTE, themePalette.name)
-            .apply()
+            .edit {
+                putString(KEY_SEARCH_ENGINE, selectedEngine.name)
+                putBoolean(KEY_STRICT_TP, strictTrackingProtection)
+                putString(KEY_AUTO_CLOSE_RULE, tabAutoCloseRule.name)
+                putString(KEY_THEME_PALETTE, themePalette.name)
+            }
     }
 
     private fun persistSitePermissions(appContext: Context) {
@@ -1471,9 +1554,9 @@ class BrowserViewModel : ViewModel() {
         sitePermissions.forEach { (k, v) -> obj.put(k, v) }
         appContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_SITE_PERMS_JSON, obj.toString())
-            .apply()
+            .edit {
+                putString(KEY_SITE_PERMS_JSON, obj.toString())
+            }
     }
 
     private fun persistTabs(appContext: Context) {
@@ -1501,10 +1584,10 @@ class BrowserViewModel : ViewModel() {
 
         appContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_TABS_JSON, array.toString())
-            .putInt(KEY_ACTIVE_TAB_INDEX, persistedIndex)
-            .apply()
+            .edit {
+                putString(KEY_TABS_JSON, array.toString())
+                putInt(KEY_ACTIVE_TAB_INDEX, persistedIndex)
+            }
     }
 
     private fun recordHistoryVisit(appContext: Context, url: String) {
@@ -1545,9 +1628,9 @@ class BrowserViewModel : ViewModel() {
         }
         appContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_HISTORY_JSON, array.toString())
-            .apply()
+            .edit {
+                putString(KEY_HISTORY_JSON, array.toString())
+            }
     }
 
     private fun handleDownloadResponse(appContext: Context, response: WebResponse) {
@@ -1561,11 +1644,11 @@ class BrowserViewModel : ViewModel() {
 
         runCatching { response.body?.close() }
 
-        if (url.isNullOrBlank()) return
+        if (url.isBlank()) return
 
         runCatching {
             val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val request = DownloadManager.Request(Uri.parse(url)).apply {
+            val request = DownloadManager.Request(url.toUri()).apply {
                 if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
                 if (!cookie.isNullOrBlank()) addRequestHeader("Cookie", cookie)
                 if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
@@ -1577,7 +1660,19 @@ class BrowserViewModel : ViewModel() {
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             }
             val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
+            val downloadId = dm.enqueue(request)
+
+            downloads.add(
+                0,
+                DownloadItem(
+                    id = downloadId.toString(),
+                    fileName = fileName,
+                    sourceUrl = url,
+                    contentUri = null,
+                    mimeType = mimeType
+                )
+            )
+            persistDownloads(appContext)
             Toast.makeText(appContext, "Downloading $fileName", Toast.LENGTH_SHORT).show()
         }.onFailure {
             Toast.makeText(appContext, "Download failed", Toast.LENGTH_SHORT).show()
@@ -1704,7 +1799,21 @@ class BrowserViewModel : ViewModel() {
                 }
 
                 override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                    handleDownloadResponse(appContext, response)
+                    val uri = response.uri
+                    val contentType = response.headers["Content-Type"]
+                        ?: response.headers["content-type"]
+                    val isXpi = uri.substringBefore("?").endsWith(".xpi", ignoreCase = true) ||
+                            contentType?.contains("application/x-xpinstall", ignoreCase = true) == true
+
+                    if (isXpi) {
+                        runCatching { response.body?.close() }
+                        Toast.makeText(appContext, "Installing extension...", Toast.LENGTH_SHORT).show()
+                        installExtensionFromUrl(appContext, uri) { _, message ->
+                            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        handleDownloadResponse(appContext, response)
+                    }
                 }
 
                 override fun onCrash(session: GeckoSession) {
@@ -1915,6 +2024,5 @@ class BrowserViewModel : ViewModel() {
         sessions.values.forEach { it.close() }
         sessions.clear()
         tabLastAccessed.clear()
-        super.onCleared()
     }
 }
