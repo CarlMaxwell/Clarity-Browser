@@ -40,7 +40,7 @@ Grab the latest signed APK from the **[Releases](../../releases)** page.
 
 You can verify official builds using [AppVerifier](https://github.com/soupslurpr/AppVerifier) or `apksigner` against this signing certificate fingerprint:
 
-    SHA-256: 9A:7B:37:6E:F9:33:0C:E5:EA:58:60:46:24:DE:6E:97:0C:4F:97:DC:CD:14:4E:8D:BD:FC:6A:A2:89:DC:6A:E9
+    **SHA-256:** `28:20:8B:34:A2:C0:18:C9:08:5C:FC:28:95:CA:88:82:EF:CC:C0:55:E6:61:D7:CD:20:0F:3D:33:01:02:0A:A3`
 
 ## Building from Source
 
