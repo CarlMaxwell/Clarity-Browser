@@ -28,8 +28,11 @@ import com.clarity.browser.engine.GeckoRuntimeHolder
 import com.clarity.browser.model.BrowserTab
 import com.clarity.browser.navigation.ExternalAppRouter
 import com.clarity.browser.ui.components.DownloadItem
+import com.clarity.browser.ui.components.NavigationStyleOption
 import com.clarity.browser.ui.components.PendingContextMenu
 import com.clarity.browser.ui.theme.ClarityThemePalette
+import com.clarity.browser.util.ExtensionSecurity
+import com.clarity.browser.util.PendingExtensionInstall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -190,6 +193,7 @@ class BrowserViewModel : ViewModel() {
         private const val KEY_AUTO_CLOSE_RULE = "pref_auto_close_rule"
         private const val KEY_SITE_PERMS_JSON = "pref_site_permissions_json"
         private const val KEY_THEME_PALETTE = "pref_theme_palette"
+        private const val KEY_NAVIGATION_STYLE = "pref_navigation_style"
         private const val MAX_HISTORY_ITEMS = 250
     }
 
@@ -274,6 +278,9 @@ class BrowserViewModel : ViewModel() {
     var pendingContentPermission by mutableStateOf<PendingContentPermission?>(null)
         private set
 
+    var pendingExtensionInstall by mutableStateOf<PendingExtensionInstall?>(null)
+        private set
+
     var pendingContextMenu by mutableStateOf<PendingContextMenu?>(null)
         private set
 
@@ -293,6 +300,9 @@ class BrowserViewModel : ViewModel() {
         private set
 
     var themePalette by mutableStateOf(ClarityThemePalette.EMERALD)
+        private set
+
+    var navigationStyle by mutableStateOf(NavigationStyleOption.ZEN)
         private set
 
     private var lastWeeklySweepTimestamp by mutableLongStateOf(System.currentTimeMillis())
@@ -334,6 +344,9 @@ class BrowserViewModel : ViewModel() {
             runCatching { tabAutoCloseRule = TabAutoCloseRule.valueOf(name) }
         }
         themePalette = ClarityThemePalette.fromName(prefs.getString(KEY_THEME_PALETTE, null))
+        prefs.getString(KEY_NAVIGATION_STYLE, null)?.let { name ->
+            runCatching { navigationStyle = NavigationStyleOption.valueOf(name) }
+        }
 
         prefs.getString(KEY_SITE_PERMS_JSON, null)?.let { raw ->
             runCatching {
@@ -563,16 +576,9 @@ class BrowserViewModel : ViewModel() {
         setTrackingProtection(appContext, strictTrackingProtection)
 
         runtime.webExtensionController.promptDelegate =
-            object : WebExtensionController.PromptDelegate {
-                override fun onInstallPromptRequest(
-                    extension: WebExtension,
-                    permissions: Array<out String>,
-                    origins: Array<out String>
-                ): GeckoResult<WebExtension.PermissionPromptResponse> {
-                    return GeckoResult.fromValue(
-                        WebExtension.PermissionPromptResponse(true, true)
-                    )
-                }
+            ExtensionSecurity.createPromptDelegate { pending ->
+                pendingExtensionInstall?.deny()
+                pendingExtensionInstall = pending
             }
 
         runtime.autocompleteStorageDelegate =
@@ -624,6 +630,10 @@ class BrowserViewModel : ViewModel() {
                     persistPasswords(appContext)
                 }
             }
+    }
+
+    fun dismissExtensionInstall() {
+        pendingExtensionInstall = null
     }
 
     fun openPageActions() {
@@ -1513,6 +1523,12 @@ class BrowserViewModel : ViewModel() {
         appContextRef?.let { persistSettings(it) }
     }
 
+    @JvmName("applyNavigationStyle")
+    fun setNavigationStyle(style: NavigationStyleOption) {
+        navigationStyle = style
+        appContextRef?.let { persistSettings(it) }
+    }
+
     fun setTrackingProtection(context: Context, strict: Boolean) {
         strictTrackingProtection = strict
         val appContext = context.applicationContext
@@ -1546,6 +1562,7 @@ class BrowserViewModel : ViewModel() {
                 putBoolean(KEY_STRICT_TP, strictTrackingProtection)
                 putString(KEY_AUTO_CLOSE_RULE, tabAutoCloseRule.name)
                 putString(KEY_THEME_PALETTE, themePalette.name)
+                putString(KEY_NAVIGATION_STYLE, navigationStyle.name)
             }
     }
 
@@ -2019,6 +2036,8 @@ class BrowserViewModel : ViewModel() {
             GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
         )
         pendingContentPermission = null
+        pendingExtensionInstall?.deny()
+        pendingExtensionInstall = null
         pendingContextMenu = null
         appContextRef?.let { persistTabs(it) }
         sessions.values.forEach { it.close() }

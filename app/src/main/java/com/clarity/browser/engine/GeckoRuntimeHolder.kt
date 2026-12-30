@@ -1,6 +1,7 @@
 package com.clarity.browser.engine
 
 import android.content.Context
+import com.clarity.browser.util.ExtensionSecurity
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
@@ -12,7 +13,9 @@ object GeckoRuntimeHolder {
     fun get(context: Context): GeckoRuntime {
         return runtime ?: synchronized(this) {
             runtime ?: run {
+                val appContext = context.applicationContext
                 val settings = GeckoRuntimeSettings.Builder()
+                    .configFilePath(ExtensionSecurity.ensureGeckoConfigYaml(appContext))
                     .aboutConfigEnabled(false)
                     .contentBlocking(
                         ContentBlocking.Settings.Builder()
@@ -25,7 +28,7 @@ object GeckoRuntimeHolder {
                             .build()
                     )
                     .build()
-                GeckoRuntime.create(context.applicationContext, settings).also {
+                GeckoRuntime.create(appContext, settings).also {
                     runtime = it
                 }
             }

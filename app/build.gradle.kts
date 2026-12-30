@@ -8,15 +8,17 @@ plugins {
 android {
     namespace = "com.clarity.browser"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
         applicationId = "com.clarity.browser"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 4
+        versionName = "1.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,6 +43,11 @@ android {
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = true
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }
@@ -68,11 +75,13 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     // Clarity Phase 2 & 3
-    implementation("org.mozilla.geckoview:geckoview:135.0.20250216192613")
+    // Clarity Phase 2 & 3
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
     implementation("androidx.compose.material:material-icons-extended")
 }
 
-val generateReleaseChecksums by tasks.registering {
+val generateReleaseChecksums = tasks.register("generateReleaseChecksums") {
+    description = "Generates SHA-256 checksums for release APKs."
     val releaseDir = layout.projectDirectory.dir("release").asFile
     val buildApkDir = layout.buildDirectory.dir("outputs/apk/release")
 

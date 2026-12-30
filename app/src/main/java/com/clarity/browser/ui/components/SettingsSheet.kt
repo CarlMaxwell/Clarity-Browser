@@ -166,6 +166,7 @@ private val CreditsRowShape = RoundedCornerShape(12.dp)
 private val NavTileShape = RoundedCornerShape(12.dp)
 private val NavPhoneShape = RoundedCornerShape(10.dp)
 private val NavClassicBarShape = RoundedCornerShape(4.dp)
+private val DestructiveSquircleShape = RoundedCornerShape(16.dp)
 
 private val ActionButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
@@ -223,6 +224,8 @@ fun SettingsSheet(
     onOpenSitePermissions: (() -> Unit)? = null,
     onOpenCredits: (() -> Unit)? = null,
     creditsText: String = "no data is ever collected. everything in your browser stays in your browser.",
+    navigationStyle: NavigationStyleOption? = null,
+    onSelectNavigationStyle: ((NavigationStyleOption) -> Unit)? = null,
     tabLayoutStyle: TabLayoutStyle? = null,
     onSelectTabLayout: ((TabLayoutStyle) -> Unit)? = null,
     predictiveBackEnabled: Boolean = false,
@@ -315,7 +318,11 @@ fun SettingsSheet(
     var saveRecentQueries by remember { mutableStateOf(true) }
     var skipOptionalCookies by remember { mutableStateOf(true) }
     var forceDarkMode by remember { mutableStateOf(false) }
-    var navigationStyle by remember { mutableStateOf(NavigationStyleOption.ZEN) }
+    var localNavigationStyle by remember {
+        mutableStateOf(navigationStyle ?: NavigationStyleOption.ZEN)
+    }
+    val activeNavigationStyle = navigationStyle ?: localNavigationStyle
+
     var localTabSwitcherStyle by remember {
         mutableStateOf(
             tabLayoutStyle?.let { TabSwitcherStyleOption.fromLayoutStyle(it) }
@@ -353,7 +360,7 @@ fun SettingsSheet(
                     start = SheetDimens.HorizontalPadding,
                     end = SheetDimens.HorizontalPadding,
                     top = statusTopPadding + 12.dp,
-                    bottom = (if (!isAlreadyDefault) 164.dp else 104.dp) + navBottomPadding
+                    bottom = (if (!isAlreadyDefault) 180.dp else 116.dp) + navBottomPadding
                 )
             ) {
                 item(key = "header") {
@@ -497,9 +504,12 @@ fun SettingsSheet(
                             if (matches("personalization", "navigation", "zen", "classic")) {
                                 add { shape ->
                                     NavigationPreviewRow(
-                                        selected = navigationStyle,
+                                        selected = activeNavigationStyle,
                                         shape = shape,
-                                        onSelect = { navigationStyle = it }
+                                        onSelect = { option ->
+                                            localNavigationStyle = option
+                                            onSelectNavigationStyle?.invoke(option)
+                                        }
                                     )
                                 }
                             }
@@ -621,7 +631,7 @@ fun SettingsSheet(
                         Spacer(Modifier.height(14.dp))
                         Button(
                             onClick = onClearBrowsingData,
-                            shape = CircleShape,
+                            shape = DestructiveSquircleShape,
                             contentPadding = ActionButtonPadding,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -678,7 +688,7 @@ fun SettingsSheet(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(bottom = 74.dp, start = 24.dp, end = 24.dp)
+                    .padding(bottom = 92.dp, start = 24.dp, end = 24.dp)
             )
 
             FloatingSheetBottomBar(
@@ -1603,7 +1613,7 @@ internal fun FloatingSheetBottomBar(
         )
     }
     val inputTextStyle = remember(onSurfaceColor) {
-        ClarityType.Caption.copy(color = onSurfaceColor)
+        ClarityType.Body.copy(color = onSurfaceColor)
     }
     val cursorBrush = remember(primaryColor) { SolidColor(primaryColor) }
 
@@ -1613,51 +1623,51 @@ internal fun FloatingSheetBottomBar(
             .background(fadeBrush)
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = SheetDimens.HorizontalPadding, vertical = 10.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
-                    .background(colors.secondary)
+                    .background(colors.secondaryContainer)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
-                    tint = colors.onSecondary,
-                    modifier = Modifier.size(20.dp)
+                    tint = colors.onSecondaryContainer,
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(56.dp)
                     .clip(CircleShape)
                     .background(colors.surfaceContainerHighest)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(24.dp)
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (searchQuery.isEmpty()) {
                         Text(
                             text = placeholder,
                             color = colors.onSurfaceVariant,
-                            style = ClarityType.Caption,
+                            style = ClarityType.Body,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1677,7 +1687,7 @@ internal fun FloatingSheetBottomBar(
                         contentDescription = "Clear search",
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(24.dp)
                             .clickable { onSearchQueryChange("") }
                     )
                 }

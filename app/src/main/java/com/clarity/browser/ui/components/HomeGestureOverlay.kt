@@ -109,6 +109,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -119,9 +120,13 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -132,13 +137,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.get
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
-import androidx.compose.ui.graphics.lerp
 import com.clarity.browser.ui.theme.ClarityType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -169,6 +174,8 @@ data class SavedLink(
 )
 
 private const val CUSTOM_ICON_PREFIX = "file:"
+private const val EASTER_EGG_SWIPE_TARGET = 7
+private const val EASTER_EGG_RESET_MS = 4000L
 
 private enum class FaviconStyle {
     RAW,          // Colorful or self-backed icon (Google, Figma, YouTube)
@@ -704,6 +711,7 @@ fun HomeGestureContainer(
     onSwipeUpOpenTabs: () -> Unit,
     modifier: Modifier = Modifier,
     homeExperienceMode: HomeExperienceMode = HomeExperienceMode.CLASSIC,
+    showStartBar: Boolean = true,
     searchEngineLabel: String = "",
     @Suppress("UNUSED_PARAMETER") strictProtection: Boolean = true,
     swipeDownEnabled: Boolean = true,
@@ -715,9 +723,11 @@ fun HomeGestureContainer(
     onOpenHistory: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     onSettingsBoundsChanged: ((Rect) -> Unit)? = null,
+    onEasterEggTriggered: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var isDrawerOpen by remember { mutableStateOf(false) }
     var dragAccumulated by remember { mutableFloatStateOf(0f) }
 
@@ -725,9 +735,40 @@ fun HomeGestureContainer(
     var editingLink by remember { mutableStateOf<SavedLink?>(null) }
     var isAddingNewLink by remember { mutableStateOf(false) }
 
+    var easterEggSwipes by remember { mutableIntStateOf(0) }
+    var showEasterEggDialog by remember { mutableStateOf(false) }
+
     val thresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     val latestSwipeDownEnabled by rememberUpdatedState(swipeDownEnabled)
     val latestOnSwipeUp by rememberUpdatedState(onSwipeUpOpenTabs)
+    val latestOnEasterEggTriggered by rememberUpdatedState(onEasterEggTriggered)
+
+    LaunchedEffect(easterEggSwipes) {
+        if (easterEggSwipes in 1 until EASTER_EGG_SWIPE_TARGET) {
+            delay(EASTER_EGG_RESET_MS.milliseconds)
+            easterEggSwipes = 0
+        }
+    }
+
+    fun registerEasterEggSwipe() {
+        val nextCount = easterEggSwipes + 1
+        if (nextCount >= EASTER_EGG_SWIPE_TARGET) {
+            easterEggSwipes = 0
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val callback = latestOnEasterEggTriggered
+            if (callback != null) {
+                callback()
+            } else {
+                showEasterEggDialog = true
+            }
+        } else {
+            easterEggSwipes = nextCount
+            if (nextCount >= EASTER_EGG_SWIPE_TARGET - 2) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+    val latestRegisterEasterEggSwipe by rememberUpdatedState(::registerEasterEggSwipe)
 
     fun openEditorFor(link: SavedLink) {
         isAddingNewLink = false
@@ -749,6 +790,7 @@ fun HomeGestureContainer(
             ImmersionStartPage(
                 favorites = favorites,
                 searchEngineLabel = searchEngineLabel,
+                showStartBar = showStartBar,
                 swipeUpEnabled = swipeUpEnabled,
                 onOpenUrl = onOpenUrl,
                 onSwipeUpOpenTabs = onSwipeUpOpenTabs,
@@ -759,6 +801,7 @@ fun HomeGestureContainer(
                 onOpenHistory = onOpenHistory,
                 onOpenSettings = onOpenSettings,
                 onSettingsBoundsChanged = onSettingsBoundsChanged,
+                onRegisterEasterEggSwipe = { latestRegisterEasterEggSwipe() },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -780,6 +823,10 @@ fun HomeGestureContainer(
                     onDismiss = { editingLink = null }
                 )
             }
+
+            if (showEasterEggDialog) {
+                StartPageEasterEggDialog(onDismiss = { showEasterEggDialog = false })
+            }
         }
         return
     }
@@ -791,8 +838,11 @@ fun HomeGestureContainer(
                 onDragStart = { dragAccumulated = 0f },
                 onDragEnd = {
                     when {
-                        dragAccumulated > thresholdPx && latestSwipeDownEnabled -> {
-                            isDrawerOpen = true
+                        dragAccumulated > thresholdPx -> {
+                            if (latestSwipeDownEnabled) {
+                                isDrawerOpen = true
+                            }
+                            latestRegisterEasterEggSwipe()
                         }
                         dragAccumulated < -thresholdPx -> {
                             latestOnSwipeUp()
@@ -838,6 +888,8 @@ fun HomeGestureContainer(
             exit = slideOutVertically { -it } + fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
+            var drawerPullY by remember { mutableFloatStateOf(0f) }
+
             Surface(
                 shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -845,6 +897,22 @@ fun HomeGestureContainer(
                 shadowElevation = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { drawerPullY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                drawerPullY += dragAmount
+                            },
+                            onDragEnd = {
+                                if (drawerPullY >= thresholdPx) {
+                                    latestRegisterEasterEggSwipe()
+                                }
+                                drawerPullY = 0f
+                            },
+                            onDragCancel = { drawerPullY = 0f }
+                        )
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -1067,19 +1135,24 @@ fun HomeGestureContainer(
                 onDismiss = { editingLink = null }
             )
         }
+
+        if (showEasterEggDialog) {
+            StartPageEasterEggDialog(onDismiss = { showEasterEggDialog = false })
+        }
     }
 }
 
 /**
  * Immersion start page:
- * Full-bleed vertical gradient (pure black -> transparent over theme color in dark mode),
- * bold "where to?" hero header, bare icons + bold lowercase titles,
- * and floating bottom bar (history · search pill · settings).
+ * Full-bleed vertical gradient, bold "where to?" hero header,
+ * bare icons + bold lowercase titles, and optional Zen floating bottom bar
+ * (history · search pill · settings) hidden cleanly in Classic mode.
  */
 @Composable
 private fun ImmersionStartPage(
     favorites: List<SavedLink>,
     searchEngineLabel: String,
+    showStartBar: Boolean,
     swipeUpEnabled: Boolean,
     onOpenUrl: (String) -> Unit,
     onSwipeUpOpenTabs: () -> Unit,
@@ -1090,12 +1163,15 @@ private fun ImmersionStartPage(
     onOpenHistory: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
     onSettingsBoundsChanged: ((Rect) -> Unit)?,
+    onRegisterEasterEggSwipe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { 40.dp.toPx() }
+    val easterEggThresholdPx = with(density) { 56.dp.toPx() }
     val latestOnSwipeUp by rememberUpdatedState(onSwipeUpOpenTabs)
+    val latestOnRegisterEasterEggSwipe by rememberUpdatedState(onRegisterEasterEggSwipe)
 
     val isDarkSurface = colors.surfaceContainerLowest.luminance() < 0.5f
     val bottomOverlayColor = if (isDarkSurface) Color.Black else colors.surfaceContainerLowest
@@ -1105,13 +1181,21 @@ private fun ImmersionStartPage(
         lerp(colors.surfaceContainerLowest, colors.primaryContainer, 0.55f)
     }
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomGradientHeight = navBottomPadding + 24.dp + 56.dp + 56.dp
+    val effectiveNavBottomPadding = if (showStartBar) navBottomPadding else 0.dp
+    val bottomGradientHeight = if (showStartBar) {
+        navBottomPadding + 24.dp + 56.dp + 56.dp
+    } else {
+        96.dp
+    }
 
-    val hasBottomBar = onSearchClick != null && onOpenHistory != null && onOpenSettings != null
+    val hasBottomBar = showStartBar &&
+            onSearchClick != null &&
+            onOpenHistory != null &&
+            onOpenSettings != null
     val bottomContentPadding = when {
         hasBottomBar -> 112.dp + navBottomPadding
-        swipeUpEnabled -> 56.dp + navBottomPadding
-        else -> 28.dp + navBottomPadding
+        swipeUpEnabled -> 44.dp + effectiveNavBottomPadding
+        else -> 20.dp + effectiveNavBottomPadding
     }
 
     val pillColor = if (isDarkSurface) {
@@ -1121,6 +1205,8 @@ private fun ImmersionStartPage(
     }
     val actionButtonColor = colors.secondaryContainer
     val actionButtonContentColor = colors.onSecondaryContainer
+
+    var headerDragY by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
@@ -1137,7 +1223,6 @@ private fun ImmersionStartPage(
                 )
             }
     ) {
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1146,6 +1231,22 @@ private fun ImmersionStartPage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { headerDragY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                headerDragY += dragAmount
+                            },
+                            onDragEnd = {
+                                if (headerDragY >= easterEggThresholdPx) {
+                                    latestOnRegisterEasterEggSwipe()
+                                }
+                                headerDragY = 0f
+                            },
+                            onDragCancel = { headerDragY = 0f }
+                        )
+                    }
                     .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1181,6 +1282,8 @@ private fun ImmersionStartPage(
                 onAdd = onAddRequest,
                 onEdit = onEditRequest,
                 onDelete = onDeleteRequest,
+                onRegisterEasterEggSwipe = { latestOnRegisterEasterEggSwipe() },
+                easterEggThresholdPx = easterEggThresholdPx,
                 bottomContentPadding = bottomContentPadding,
                 modifier = Modifier
                     .weight(1f)
@@ -1213,7 +1316,7 @@ private fun ImmersionStartPage(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .then(if (showStartBar) Modifier.navigationBarsPadding() else Modifier)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragStart = { handleDragY = 0f },
@@ -1235,7 +1338,7 @@ private fun ImmersionStartPage(
                         indication = null,
                         onClick = onSwipeUpOpenTabs
                     )
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -1257,7 +1360,7 @@ private fun ImmersionStartPage(
             }
         }
 
-        if (onSearchClick != null && onOpenHistory != null && onOpenSettings != null) {
+        if (hasBottomBar) {
             var barDragY by remember { mutableFloatStateOf(0f) }
 
             Row(
@@ -1295,7 +1398,7 @@ private fun ImmersionStartPage(
                     onClick = onOpenHistory,
                     shape = CircleShape,
                     color = actionButtonColor,
-                    contentColor = colors.onSurface,
+                    contentColor = actionButtonContentColor,
                     modifier = Modifier.size(56.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1343,7 +1446,7 @@ private fun ImmersionStartPage(
                     onClick = onOpenSettings,
                     shape = CircleShape,
                     color = actionButtonColor,
-                    contentColor = colors.onSurface,
+                    contentColor = actionButtonContentColor,
                     modifier = Modifier
                         .size(56.dp)
                         .onGloballyPositioned { coordinates ->
@@ -1371,14 +1474,63 @@ private fun ImmersionLinkList(
     onAdd: () -> Unit,
     onEdit: (SavedLink) -> Unit,
     onDelete: (SavedLink) -> Unit,
+    onRegisterEasterEggSwipe: () -> Unit,
+    easterEggThresholdPx: Float,
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 28.dp
 ) {
     val colors = MaterialTheme.colorScheme
+    val latestOnRegisterSwipe by rememberUpdatedState(onRegisterEasterEggSwipe)
+
+    val easterEggNestedScroll = remember(easterEggThresholdPx) {
+        var overscrollDownY = 0f
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (consumed.y == 0f && available.y != 0f) {
+                        overscrollDownY = (overscrollDownY + available.y).coerceAtLeast(0f)
+                    } else if (consumed.y < 0f) {
+                        overscrollDownY = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (easterEggThresholdPx > 0f && overscrollDownY >= easterEggThresholdPx) {
+                    latestOnRegisterSwipe()
+                }
+                overscrollDownY = 0f
+                return Velocity.Zero
+            }
+        }
+    }
 
     if (items.isEmpty()) {
+        var emptyDragY by remember { mutableFloatStateOf(0f) }
         Box(
-            modifier = modifier.padding(horizontal = 24.dp),
+            modifier = modifier
+                .pointerInput(easterEggThresholdPx) {
+                    detectVerticalDragGestures(
+                        onDragStart = { emptyDragY = 0f },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            emptyDragY += dragAmount
+                        },
+                        onDragEnd = {
+                            if (easterEggThresholdPx > 0f && emptyDragY >= easterEggThresholdPx) {
+                                latestOnRegisterSwipe()
+                            }
+                            emptyDragY = 0f
+                        },
+                        onDragCancel = { emptyDragY = 0f }
+                    )
+                }
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1416,7 +1568,7 @@ private fun ImmersionLinkList(
             bottom = bottomContentPadding
         ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = modifier
+        modifier = modifier.nestedScroll(easterEggNestedScroll)
     ) {
         itemsIndexed(
             items = items,
@@ -1471,7 +1623,7 @@ private fun ImmersionListRow(
 
             Text(
                 text = link.title.lowercase(),
-                fontSize = 23.sp,
+                fontSize = 24.sp,
                 letterSpacing = (-0.5).sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.onSurface,
@@ -1509,6 +1661,44 @@ private fun ImmersionListRow(
             )
         }
     }
+}
+
+@Composable
+private fun StartPageEasterEggDialog(
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Bolt,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "you found it.",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.03).em
+            )
+        },
+        text = {
+            Text(
+                text = "7 swipes unlocked the hidden corner of Clarity Browser.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = onDismiss) {
+                Text("nice")
+            }
+        }
+    )
 }
 
 @Composable

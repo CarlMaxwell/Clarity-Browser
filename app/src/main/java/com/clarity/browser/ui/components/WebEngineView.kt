@@ -3,6 +3,7 @@ package com.clarity.browser.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.clarity.browser.util.attachPasskeyContext
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
@@ -15,7 +16,9 @@ fun WebEngineView(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            GeckoView(context).also(onGeckoViewReady)
+            GeckoView(context).apply {
+                attachPasskeyContext(context)
+            }.also(onGeckoViewReady)
         },
         update = { geckoView ->
             onGeckoViewReady(geckoView)

@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,6 +118,7 @@ import com.clarity.browser.ui.components.HomeGestureContainer
 import com.clarity.browser.ui.components.LoginSaveSheet
 import com.clarity.browser.ui.components.LoginSelectSheet
 import com.clarity.browser.ui.components.MediaContextMenuSheet
+import com.clarity.browser.ui.components.NavigationStyleOption
 import com.clarity.browser.ui.components.PasswordsSheet
 import com.clarity.browser.ui.components.QuickActionShortcut
 import com.clarity.browser.ui.components.SavedLink
@@ -135,6 +137,7 @@ import com.clarity.browser.ui.theme.ClarityMotion
 import com.clarity.browser.ui.theme.ClarityType
 import com.clarity.browser.ui.theme.animateToInterruptible
 import com.clarity.browser.ui.theme.rememberReducedMotion
+import com.clarity.browser.util.ExtensionInstallDialog
 import com.clarity.browser.util.MediaActionHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -166,6 +169,9 @@ fun BrowserScreen(
     val customizationPrefs = remember {
         context.getSharedPreferences("clarity_customization_prefs", Context.MODE_PRIVATE)
     }
+    var classicStartpageUnlocked by remember {
+        mutableStateOf(customizationPrefs.getBoolean("classic_startpage_unlocked", false))
+    }
     var customizationSettings by remember {
         val savedLayout = customizationPrefs.getString("tab_layout_style", null)
             ?.let { runCatching { TabLayoutStyle.valueOf(it) }.getOrNull() }
@@ -173,9 +179,13 @@ fun BrowserScreen(
         val savedBlur = customizationPrefs.getString("tab_blur_preference", null)
             ?.let { runCatching { TabBlurPreference.valueOf(it) }.getOrNull() }
             ?: TabBlurPreference.AUTO
-        val savedHomeMode = customizationPrefs.getString("home_experience_mode", null)
-            ?.let { runCatching { HomeExperienceMode.valueOf(it) }.getOrNull() }
-            ?: HomeExperienceMode.CLASSIC
+        val savedHomeMode = if (!classicStartpageUnlocked) {
+            HomeExperienceMode.IMMERSION
+        } else {
+            customizationPrefs.getString("home_experience_mode", null)
+                ?.let { runCatching { HomeExperienceMode.valueOf(it) }.getOrNull() }
+                ?: HomeExperienceMode.IMMERSION
+        }
         val savedQuickActions = if (customizationPrefs.contains("quick_action_slots")) {
             customizationPrefs.getString("quick_action_slots", "")
                 .orEmpty()
@@ -202,18 +212,23 @@ fun BrowserScreen(
         )
     }
     fun updateCustomizationSettings(updated: CustomizationSettings) {
-        customizationSettings = updated
+        val coerced = if (!classicStartpageUnlocked && updated.homeExperienceMode == HomeExperienceMode.CLASSIC) {
+            updated.copy(homeExperienceMode = HomeExperienceMode.IMMERSION)
+        } else {
+            updated
+        }
+        customizationSettings = coerced
         customizationPrefs.edit()
-            .putString("tab_layout_style", updated.tabLayoutStyle.name)
-            .putString("tab_blur_preference", updated.tabBlurPreference.name)
-            .putString("home_experience_mode", updated.homeExperienceMode.name)
-            .putString("quick_action_slots", updated.quickActionSlots.joinToString(",") { it.name })
-            .putBoolean("pill_horizontal_swipe_enabled", updated.pillHorizontalSwipeEnabled)
-            .putBoolean("swipe_hold_stack_enabled", updated.swipeHoldStackEnabled)
-            .putBoolean("swipe_up_tabs_enabled", updated.swipeUpTabsEnabled)
-            .putBoolean("swipe_down_favorites_enabled", updated.swipeDownFavoritesEnabled)
-            .putBoolean("predictive_back_enabled", updated.predictiveBackEnabled)
-            .putBoolean("origin_morph_enabled", updated.originMorphAnimationEnabled)
+            .putString("tab_layout_style", coerced.tabLayoutStyle.name)
+            .putString("tab_blur_preference", coerced.tabBlurPreference.name)
+            .putString("home_experience_mode", coerced.homeExperienceMode.name)
+            .putString("quick_action_slots", coerced.quickActionSlots.joinToString(",") { it.name })
+            .putBoolean("pill_horizontal_swipe_enabled", coerced.pillHorizontalSwipeEnabled)
+            .putBoolean("swipe_hold_stack_enabled", coerced.swipeHoldStackEnabled)
+            .putBoolean("swipe_up_tabs_enabled", coerced.swipeUpTabsEnabled)
+            .putBoolean("swipe_down_favorites_enabled", coerced.swipeDownFavoritesEnabled)
+            .putBoolean("predictive_back_enabled", coerced.predictiveBackEnabled)
+            .putBoolean("origin_morph_enabled", coerced.originMorphAnimationEnabled)
             .apply()
     }
 
@@ -515,13 +530,20 @@ fun BrowserScreen(
     }
 
     val showImmersionStartBar =
-        !onWebpage && customizationSettings.homeExperienceMode == HomeExperienceMode.IMMERSION
+        !onWebpage &&
+                browserViewModel.navigationStyle == NavigationStyleOption.ZEN &&
+                customizationSettings.homeExperienceMode == HomeExperienceMode.IMMERSION
+
+    val isDarkTheme = MaterialTheme.colorScheme.surfaceContainerLowest.luminance() < 0.5f
 
     val frameBackgroundColor by animateColorAsState(
         targetValue = when {
             isFullscreen -> Color.Black
             onWebpage && browserViewModel.isCurrentSurfacePrivate -> Color(0xFF1F1633)
             onWebpage -> MaterialTheme.colorScheme.surfaceContainer
+            !showImmersionStartBar &&
+                    customizationSettings.homeExperienceMode == HomeExperienceMode.IMMERSION &&
+                    isDarkTheme -> Color.Black
             else -> MaterialTheme.colorScheme.surfaceContainerLowest
         },
         animationSpec = ClarityMotion.effectsDefault(),
@@ -565,6 +587,7 @@ fun BrowserScreen(
                     HomeGestureContainer(
                         favorites = favorites,
                         homeExperienceMode = customizationSettings.homeExperienceMode,
+                        showStartBar = showImmersionStartBar,
                         searchEngineLabel = browserViewModel.selectedEngine.label,
                         strictProtection = browserViewModel.strictTrackingProtection,
                         swipeDownEnabled = customizationSettings.swipeDownFavoritesEnabled,
@@ -595,6 +618,28 @@ fun BrowserScreen(
                             browserViewModel.openSettings()
                         },
                         onSettingsBoundsChanged = { settingsOrigin = it },
+                        onEasterEggTriggered = {
+                            if (!classicStartpageUnlocked) {
+                                classicStartpageUnlocked = true
+                                customizationPrefs.edit()
+                                    .putBoolean("classic_startpage_unlocked", true)
+                                    .apply()
+                                updateCustomizationSettings(
+                                    customizationSettings.copy(homeExperienceMode = HomeExperienceMode.CLASSIC)
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Classic startpage unlocked! Switch anytime in Settings → Customize.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else if (customizationSettings.homeExperienceMode == HomeExperienceMode.IMMERSION) {
+                                Toast.makeText(
+                                    context,
+                                    "Classic startpage is already unlocked in Settings → Customize.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         ExpressiveHomeCanvas(
@@ -829,6 +874,8 @@ fun BrowserScreen(
                 },
                 selectedPalette = browserViewModel.themePalette,
                 onSelectPalette = browserViewModel::setThemePalette,
+                navigationStyle = browserViewModel.navigationStyle,
+                onSelectNavigationStyle = browserViewModel::setNavigationStyle,
                 tabLayoutStyle = customizationSettings.tabLayoutStyle,
                 onSelectTabLayout = { style ->
                     updateCustomizationSettings(customizationSettings.copy(tabLayoutStyle = style))
@@ -852,6 +899,7 @@ fun BrowserScreen(
         if (isCustomizeOpen) {
             CustomizeSheet(
                 settings = customizationSettings,
+                showStartpageStyleOption = classicStartpageUnlocked,
                 onUpdateSettings = ::updateCustomizationSettings,
                 onDismiss = { isCustomizeOpen = false }
             )
@@ -1055,6 +1103,13 @@ fun BrowserScreen(
                 permission = perm,
                 onAllow = { browserViewModel.resolveContentPermission(true) },
                 onBlock = { browserViewModel.resolveContentPermission(false) }
+            )
+        }
+
+        browserViewModel.pendingExtensionInstall?.let { request ->
+            ExtensionInstallDialog(
+                request = request,
+                onDismissed = browserViewModel::dismissExtensionInstall
             )
         }
 

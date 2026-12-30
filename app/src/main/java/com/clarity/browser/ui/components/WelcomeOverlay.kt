@@ -37,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TouchApp
@@ -315,12 +314,6 @@ private fun WelcomeGesturesPage() {
                     icon = Icons.Rounded.KeyboardArrowUp,
                     title = "Swipe up on Startpage",
                     description = "Flick upward on the home screen to view all your open tabs.",
-                    badgeSize = badgeSize
-                )
-                GestureGuideCard(
-                    icon = Icons.Rounded.KeyboardArrowDown,
-                    title = "Swipe down on Startpage",
-                    description = "Pull down to reveal your Favorites & Bookmarks drawer.",
                     badgeSize = badgeSize
                 )
                 GestureGuideCard(

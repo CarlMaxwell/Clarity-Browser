@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -293,7 +294,11 @@ fun FloatingBottomBar(
                                         imageVector = Icons.Rounded.Lock,
                                         contentDescription = null,
                                         modifier = Modifier.size(15.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = if (isPrivate) {
+                                            Color(0xFFD0BCFF)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        }
                                     )
                                     Text(
                                         text = displayDomain.ifBlank { "Search" },
@@ -353,8 +358,14 @@ fun FloatingBottomBar(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = if (tabCount > 99) "99+" else tabCount.toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                                style = if (tabCount > 99) {
+                                    MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp)
+                                } else {
+                                    MaterialTheme.typography.labelLarge
+                                },
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

@@ -100,7 +100,7 @@ private const val MAX_QUICK_ACTIONS = 3
 data class CustomizationSettings(
     val tabLayoutStyle: TabLayoutStyle = TabLayoutStyle.IOS14_STACK,
     val tabBlurPreference: TabBlurPreference = TabBlurPreference.AUTO,
-    val homeExperienceMode: HomeExperienceMode = HomeExperienceMode.CLASSIC,
+    val homeExperienceMode: HomeExperienceMode = HomeExperienceMode.IMMERSION,
     val quickActionSlots: List<QuickActionShortcut> = DefaultQuickActionSlots,
     val pillHorizontalSwipeEnabled: Boolean = true,
     val swipeHoldStackEnabled: Boolean = true,
@@ -130,7 +130,8 @@ private const val MAX_SCRIM_ALPHA = 0.5f
 fun CustomizeSheet(
     settings: CustomizationSettings,
     onUpdateSettings: (CustomizationSettings) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    showStartpageStyleOption: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismiss)
@@ -324,31 +325,33 @@ fun CustomizeSheet(
                         }
                     )
 
-                    // Home Experience Mode
-                    SectionHeader("Startpage Style")
+                    // Home Experience Mode (hidden until unlocked via 7 swipes on Immersion startpage)
+                    if (showStartpageStyleOption) {
+                        SectionHeader("Startpage Style")
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StyleOptionTile(
-                            icon = Icons.Rounded.Star,
-                            title = "Classic",
-                            selected = settings.homeExperienceMode == HomeExperienceMode.CLASSIC,
-                            onClick = {
-                                onUpdateSettings(settings.copy(homeExperienceMode = HomeExperienceMode.CLASSIC))
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        StyleOptionTile(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = "Immersion",
-                            selected = settings.homeExperienceMode == HomeExperienceMode.IMMERSION,
-                            onClick = {
-                                onUpdateSettings(settings.copy(homeExperienceMode = HomeExperienceMode.IMMERSION))
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StyleOptionTile(
+                                icon = Icons.Rounded.Star,
+                                title = "Classic",
+                                selected = settings.homeExperienceMode == HomeExperienceMode.CLASSIC,
+                                onClick = {
+                                    onUpdateSettings(settings.copy(homeExperienceMode = HomeExperienceMode.CLASSIC))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            StyleOptionTile(
+                                icon = Icons.Rounded.AutoAwesome,
+                                title = "Immersion",
+                                selected = settings.homeExperienceMode == HomeExperienceMode.IMMERSION,
+                                onClick = {
+                                    onUpdateSettings(settings.copy(homeExperienceMode = HomeExperienceMode.IMMERSION))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     // Page Navigation Animations
@@ -401,14 +404,16 @@ fun CustomizeSheet(
                                 onUpdateSettings(settings.copy(swipeUpTabsEnabled = it))
                             }
                         )
-                        GestureToggleRow(
-                            title = "Swipe down on Startpage",
-                            subtitle = "Pull down Favorites (Classic mode)",
-                            checked = settings.swipeDownFavoritesEnabled,
-                            onCheckedChange = {
-                                onUpdateSettings(settings.copy(swipeDownFavoritesEnabled = it))
-                            }
-                        )
+                        if (showStartpageStyleOption) {
+                            GestureToggleRow(
+                                title = "Swipe down on Startpage",
+                                subtitle = "Pull down Favorites (Classic mode)",
+                                checked = settings.swipeDownFavoritesEnabled,
+                                onCheckedChange = {
+                                    onUpdateSettings(settings.copy(swipeDownFavoritesEnabled = it))
+                                }
+                            )
+                        }
                     }
                 }
             }

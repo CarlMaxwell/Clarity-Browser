@@ -1089,9 +1089,6 @@ private fun TabPreviewCard(
             ?.takeIf { it.isNotBlank() }
             ?: tab.url.ifBlank { "Clarity Home" }
     }
-    val initial = remember(host, tab.title) {
-        (tab.title.firstOrNull() ?: host.firstOrNull() ?: 'C').uppercaseChar().toString()
-    }
     val cardShape = RoundedCornerShape(ClarityDimens.GroupedOuterRadius)
 
     Box(modifier = modifier.fillMaxWidth()) {
@@ -1129,24 +1126,11 @@ private fun TabPreviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (isStackStyle) 10.dp else 8.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (tab.isPinned) colors.tertiaryContainer else colors.primaryContainer,
-                        contentColor = if (tab.isPinned) colors.onTertiaryContainer else colors.onPrimaryContainer,
-                        modifier = Modifier.size(if (isStackStyle) 28.dp else 22.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = initial,
-                                style = if (isStackStyle) {
-                                    MaterialTheme.typography.labelMedium
-                                } else {
-                                    MaterialTheme.typography.labelSmall
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    TabFaviconBadge(
+                        url = tab.url,
+                        title = tab.title,
+                        size = if (isStackStyle) 28.dp else 22.dp
+                    )
                     Text(
                         text = tab.title.ifBlank { host },
                         style = if (isStackStyle) {
