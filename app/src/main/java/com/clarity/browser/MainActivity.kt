@@ -34,7 +34,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BrowserTheme(
-                palette = browserViewModel.themePalette
+                palette = browserViewModel.themePalette,
+                useMaterialYou = browserViewModel.useMaterialYou,
+                customAccentArgb = browserViewModel.customAccentArgb
             ) {
                 BrowserScreen(browserViewModel = browserViewModel)
             }

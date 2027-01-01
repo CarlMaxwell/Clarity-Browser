@@ -194,6 +194,9 @@ class BrowserViewModel : ViewModel() {
         private const val KEY_SITE_PERMS_JSON = "pref_site_permissions_json"
         private const val KEY_THEME_PALETTE = "pref_theme_palette"
         private const val KEY_NAVIGATION_STYLE = "pref_navigation_style"
+        private const val KEY_USE_MATERIAL_YOU = "pref_use_material_you"
+        private const val KEY_CUSTOM_ACCENT_ARGB = "pref_custom_accent_argb"
+        const val DEFAULT_ACCENT_ARGB = 0xFFCDE4FB.toInt()
         private const val MAX_HISTORY_ITEMS = 250
     }
 
@@ -302,6 +305,12 @@ class BrowserViewModel : ViewModel() {
     var themePalette by mutableStateOf(ClarityThemePalette.EMERALD)
         private set
 
+    var useMaterialYou by mutableStateOf(false)
+        private set
+
+    var customAccentArgb by mutableIntStateOf(DEFAULT_ACCENT_ARGB)
+        private set
+
     var navigationStyle by mutableStateOf(NavigationStyleOption.ZEN)
         private set
 
@@ -347,6 +356,8 @@ class BrowserViewModel : ViewModel() {
         prefs.getString(KEY_NAVIGATION_STYLE, null)?.let { name ->
             runCatching { navigationStyle = NavigationStyleOption.valueOf(name) }
         }
+        useMaterialYou = prefs.getBoolean(KEY_USE_MATERIAL_YOU, false)
+        customAccentArgb = prefs.getInt(KEY_CUSTOM_ACCENT_ARGB, DEFAULT_ACCENT_ARGB)
 
         prefs.getString(KEY_SITE_PERMS_JSON, null)?.let { raw ->
             runCatching {
@@ -1529,6 +1540,17 @@ class BrowserViewModel : ViewModel() {
         appContextRef?.let { persistSettings(it) }
     }
 
+    @JvmName("applyUseMaterialYou")
+    fun setUseMaterialYou(enabled: Boolean) {
+        useMaterialYou = enabled
+        appContextRef?.let { persistSettings(it) }
+    }
+
+    fun setCustomAccent(argb: Int) {
+        customAccentArgb = argb
+        appContextRef?.let { persistSettings(it) }
+    }
+
     fun setTrackingProtection(context: Context, strict: Boolean) {
         strictTrackingProtection = strict
         val appContext = context.applicationContext
@@ -1563,6 +1585,8 @@ class BrowserViewModel : ViewModel() {
                 putString(KEY_AUTO_CLOSE_RULE, tabAutoCloseRule.name)
                 putString(KEY_THEME_PALETTE, themePalette.name)
                 putString(KEY_NAVIGATION_STYLE, navigationStyle.name)
+                putBoolean(KEY_USE_MATERIAL_YOU, useMaterialYou)
+                putInt(KEY_CUSTOM_ACCENT_ARGB, customAccentArgb)
             }
     }
 

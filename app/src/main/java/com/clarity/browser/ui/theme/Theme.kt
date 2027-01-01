@@ -14,6 +14,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -448,19 +450,168 @@ fun ClarityThemePalette.toColorScheme(darkTheme: Boolean): ColorScheme = when (t
     ClarityThemePalette.PLUM -> if (darkTheme) PlumDarkScheme else PlumLightScheme
 }
 
+private fun Color.toHsl(): FloatArray {
+    val r = red
+    val g = green
+    val b = blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val d = max - min
+    val l = (max + min) / 2f
+    val s = if (d == 0f) 0f else d / (1f - kotlin.math.abs(2f * l - 1f))
+    val rawH = when {
+        d == 0f -> 0f
+        max == r -> 60f * (((g - b) / d) % 6f)
+        max == g -> 60f * (((b - r) / d) + 2f)
+        else -> 60f * (((r - g) / d) + 4f)
+    }
+    val h = ((rawH % 360f) + 360f) % 360f
+    return floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+private fun hslTone(hue: Float, saturation: Float, lightness: Float): Color {
+    val safeHue = ((hue % 360f) + 360f) % 360f
+    return Color.hsl(
+        hue = safeHue,
+        saturation = saturation.coerceIn(0f, 1f),
+        lightness = lightness.coerceIn(0f, 1f)
+    )
+}
+
+private fun buildCustomAccentScheme(
+    accent: Color,
+    darkTheme: Boolean
+): ColorScheme {
+    val (h, s, l) = accent.toHsl()
+
+    // Shift tone lightness slightly based on the user's brightness slider while preserving contrast
+    val brightnessBias = (l - 0.5f).coerceIn(-0.35f, 0.35f)
+
+    // Material You tonal palettes derived from the seed hue
+    val pSat = s.coerceIn(0f, 0.90f)
+    val sSat = (s * 0.42f).coerceIn(0f, 0.42f)
+    val tHue = (h + 60f) % 360f
+    val tSat = (s * 0.55f).coerceIn(0f, 0.55f)
+    val nSat = (s * 0.18f).coerceIn(0f, 0.20f)
+    val nvSat = (s * 0.28f).coerceIn(0f, 0.30f)
+
+    return if (darkTheme) {
+        val primary = hslTone(h, pSat, (0.78f + brightnessBias * 0.22f).coerceIn(0.64f, 0.86f))
+        val onPrimary = if (primary.luminance() > 0.42f) hslTone(h, pSat, 0.12f) else Color.White
+        val primaryContainer = hslTone(h, (pSat * 0.82f), (0.27f + brightnessBias * 0.16f).coerceIn(0.20f, 0.36f))
+        val onPrimaryContainer = hslTone(h, (pSat * 0.95f), 0.91f)
+
+        val secondary = hslTone(h, sSat, (0.76f + brightnessBias * 0.15f).coerceIn(0.66f, 0.84f))
+        val onSecondary = if (secondary.luminance() > 0.42f) hslTone(h, sSat, 0.14f) else Color.White
+        val secondaryContainer = hslTone(h, (sSat * 1.15f).coerceAtMost(0.46f), (0.24f + brightnessBias * 0.12f).coerceIn(0.18f, 0.32f))
+        val onSecondaryContainer = hslTone(h, sSat, 0.91f)
+
+        val tertiary = hslTone(tHue, tSat, 0.78f)
+        val onTertiary = if (tertiary.luminance() > 0.42f) hslTone(tHue, tSat, 0.14f) else Color.White
+        val tertiaryContainer = hslTone(tHue, tSat, 0.27f)
+        val onTertiaryContainer = hslTone(tHue, tSat, 0.91f)
+
+        darkColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = onTertiary,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = hslTone(h, nSat, 0.06f),
+            onBackground = hslTone(h, nSat, 0.92f),
+            surface = hslTone(h, nSat, 0.06f),
+            onSurface = hslTone(h, nSat, 0.92f),
+            surfaceVariant = hslTone(h, nvSat, 0.22f),
+            onSurfaceVariant = hslTone(h, nvSat, 0.77f),
+            surfaceContainerLowest = hslTone(h, nSat, 0.04f),
+            surfaceContainerLow = hslTone(h, nSat, 0.09f),
+            surfaceContainer = hslTone(h, (nSat * 1.15f).coerceAtMost(0.24f), 0.12f),
+            surfaceContainerHigh = hslTone(h, (nSat * 1.25f).coerceAtMost(0.26f), 0.16f),
+            surfaceContainerHighest = hslTone(h, (nSat * 1.35f).coerceAtMost(0.28f), 0.21f),
+            outline = hslTone(h, nvSat, 0.56f),
+            outlineVariant = hslTone(h, nvSat, 0.28f),
+            inverseSurface = hslTone(h, nSat, 0.90f),
+            inverseOnSurface = hslTone(h, nSat, 0.16f),
+            inversePrimary = hslTone(h, pSat, 0.38f),
+            surfaceTint = primary
+        )
+    } else {
+        // Keep yellow/green hues rich enough for crisp light-mode contrast
+        val hueAdjustedPrimaryL = if (h in 40f..165f) 0.34f else 0.40f
+        val primary = hslTone(h, pSat, (hueAdjustedPrimaryL + brightnessBias * 0.18f).coerceIn(0.26f, 0.48f))
+        val onPrimary = if (primary.luminance() > 0.42f) hslTone(h, pSat, 0.10f) else Color.White
+        val primaryContainer = hslTone(h, (pSat * 0.92f), (0.88f + brightnessBias * 0.10f).coerceIn(0.81f, 0.93f))
+        val onPrimaryContainer = hslTone(h, pSat, 0.14f)
+
+        val secondary = hslTone(h, sSat, 0.38f)
+        val onSecondary = Color.White
+        val secondaryContainer = hslTone(h, (sSat * 1.30f).coerceAtMost(0.55f), (0.88f + brightnessBias * 0.08f).coerceIn(0.82f, 0.93f))
+        val onSecondaryContainer = hslTone(h, sSat, 0.14f)
+
+        val tertiary = hslTone(tHue, tSat, 0.38f)
+        val onTertiary = Color.White
+        val tertiaryContainer = hslTone(tHue, tSat, 0.88f)
+        val onTertiaryContainer = hslTone(tHue, tSat, 0.14f)
+
+        lightColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = onTertiary,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = hslTone(h, (nSat * 1.30f).coerceAtMost(0.30f), 0.97f),
+            onBackground = hslTone(h, nSat, 0.11f),
+            surface = hslTone(h, (nSat * 1.30f).coerceAtMost(0.30f), 0.97f),
+            onSurface = hslTone(h, nSat, 0.11f),
+            surfaceVariant = hslTone(h, nvSat, 0.88f),
+            onSurfaceVariant = hslTone(h, nvSat, 0.30f),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = hslTone(h, (nSat * 1.35f).coerceAtMost(0.32f), 0.95f),
+            surfaceContainer = hslTone(h, (nSat * 1.50f).coerceAtMost(0.36f), 0.92f),
+            surfaceContainerHigh = hslTone(h, (nSat * 1.60f).coerceAtMost(0.38f), 0.89f),
+            surfaceContainerHighest = hslTone(h, (nSat * 1.70f).coerceAtMost(0.42f), 0.85f),
+            outline = hslTone(h, nvSat, 0.46f),
+            outlineVariant = hslTone(h, nvSat, 0.78f),
+            inverseSurface = hslTone(h, nSat, 0.18f),
+            inverseOnSurface = hslTone(h, nSat, 0.94f),
+            inversePrimary = hslTone(h, pSat, 0.78f),
+            surfaceTint = primary
+        )
+    }
+}
+
 @Composable
 fun BrowserTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     palette: ClarityThemePalette = ClarityThemePalette.EMERALD,
+    useMaterialYou: Boolean = dynamicColor,
+    customAccentArgb: Int = 0xFFCDE4FB.toInt(),
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        else -> palette.toColorScheme(darkTheme)
+        else -> buildCustomAccentScheme(
+            accent = Color(customAccentArgb),
+            darkTheme = darkTheme
+        )
     }
 
     MaterialTheme(
