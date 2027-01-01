@@ -36,6 +36,30 @@ Grab the latest signed APK from the **[Releases](../../releases)** page.
 | **`x86_64`** | Android emulators & x86 Chromebooks |
 | **`universal`** | Works on all devices *(larger download)* |
 
+### Linux
+
+An unofficial RPM launcher is available at **[clarity-browser-linux](https://github.com/TwoTimeMilestone4/clarity-browser-linux)**. It runs Clarity Browser on Linux through Waydroid and supports Fedora and openSUSE.
+
+Requirements:
+
+- A Wayland session
+- A kernel with Android binder support
+- `waydroid`, `curl`, and `python3`
+
+```bash
+# Fedora
+sudo dnf install ./clarity-browser-linux-*.noarch.rpm
+
+# openSUSE
+sudo zypper install --allow-unsigned-rpm ./clarity-browser-linux-*.noarch.rpm
+
+# Initialize Waydroid once, then launch Clarity
+sudo waydroid init
+clarity-browser
+```
+
+> **Coming soon:** Package repositories (including COPR) for easier installation and updates.
+
 ### APK Verification
 
 You can verify official builds using [AppVerifier](https://github.com/soupslurpr/AppVerifier) or `apksigner` against this signing certificate fingerprint:
