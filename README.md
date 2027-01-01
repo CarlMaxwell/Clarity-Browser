@@ -46,11 +46,18 @@ Requirements:
 - A kernel with Android binder support
 - `waydroid`, `curl`, and `python3`
 
+On openSUSE, Waydroid is provided by the [Emulators:Waydroid repository](https://en.opensuse.org/Portal:Waydroid), not the default repositories.
+
 ```bash
 # Fedora
 sudo dnf install ./clarity-browser-linux-*.noarch.rpm
 
 # openSUSE
+sudo zypper addrepo \
+  https://download.opensuse.org/repositories/Emulators:/Waydroid/openSUSE_Tumbleweed/ \
+  Emulators:Waydroid
+sudo zypper refresh
+sudo zypper install waydroid curl python3
 sudo zypper install --allow-unsigned-rpm ./clarity-browser-linux-*.noarch.rpm
 
 # Initialize Waydroid once, then launch Clarity
